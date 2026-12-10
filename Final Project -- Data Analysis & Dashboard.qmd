@@ -1,0 +1,437 @@
+---
+title: "The Fentanyl Divide"
+author: "Rajiv Arvind and Navmi Nimesh"
+date: today
+format:
+  dashboard:
+    theme: cosmo
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Overview
+
+## Row {height=70%}
+
+### Column {width=60%}
+
+::: {.card title="Project Overview"}
+Fentanyl has been behind most overdose deaths in the US for close to ten years now. It started getting mixed into the drug supply around the mid-2010s, and deaths went up almost every year until they peaked in 2023. Then they started falling, and fast. Fentanyl deaths are now less than half of what they were at the worst point. We didn't really know this before starting the project. NPR has an article about how researchers think the drop actually [started in some states back in 2021 and 2022](https://www.npr.org/2025/03/07/nx-s1-5295618/fentanyl-overdose-drugs), and they mention weaker street fentanyl and more people getting addiction treatment as possible reasons.
+
+Once we started looking state by state, it was obvious the national number doesn't tell the whole story. Some states have gotten a lot better and some have barely moved. So we came up with three questions:
+
+**1. Which states have recovered the most from fentanyl since their peak, and which states are falling behind?**
+
+**2. Did the drop in fentanyl deaths happen in the East before the West?**
+
+**3. Do states with more medication treatment (methadone or buprenorphine) have bigger drops in fentanyl deaths?**
+
+We joined two datasets by state to answer these. One is the CDC's [VSRR Provisional Drug Overdose Death Counts](https://data.cdc.gov/dataset/xkb8-kh2a), which has overdose deaths for each state by month and by drug. The other is SAMHSA's [2025 National Directory of Drug and Alcohol Use Treatment Facilities](https://www.samhsa.gov/data/report/2025-national-directory-drug-and-alcohol-use-treatment), a list of treatment facilities and the services they offer. The code on the right loads both, plus the national totals for the boxes at the bottom.
+
+We picked this because overdoses are still one of the biggest causes of death for people our age, and a lot of federal funding for overdose programs has been getting cut. If some states are falling behind, state health departments need to know that, and they need some idea of whether paying for more treatment would help. Our data has some real limits though. It only counts deaths, so it doesn't say anything about the people or why it happened. Some states don't report well enough for the CDC to publish their numbers. And counting treatment facilities doesn't tell you if people can actually get in, since it leaves out wait times, cost, and distance. There's also no race or income data, even though overdoses hit some groups much harder than others.
+:::
+
+### Column {width=40%}
+
+::: {.card title="Naloxone Kit"}
+![](naloxone_kit.png){fig-alt="A naloxone emergency overdose reversal kit mounted on a wall next to a defibrillator"}
+
+Naloxone kits like this one reverse opioid overdoses and are now showing up in public places next to defibrillators. Photo by hobbesvsboyle, [CC0 public domain](https://wiki.openstreetmap.org/wiki/File:Naloxone_kit.png).
+:::
+
+```{r}
+#| title: Loading Libraries and Data
+library("dplyr")
+library("tidyr")
+library("stringr")
+library("readxl")
+library("ggplot2")
+library("plotly")
+
+overdose_df <- read.csv("VSRR_Provisional_Drug_Overdose_Death_Counts_20261021.csv")
+samhsa_df <- read_excel("2025_SU_Facilities_for_All_City_All.xlsx", col_types = "text")
+```
+
+```{r}
+#| title: National Fentanyl Totals
+us_df <- overdose_df |>
+  filter(Indicator == "Synthetic opioids, excl. methadone (T40.4)", State == "US") |>
+  mutate(deaths = as.numeric(str_remove_all(Data.Value, ",")))
+
+us_peak <- us_df |> pull(deaths) |> max()
+
+us_latest <- us_df |>
+  filter(Year == 2026, Month == "May") |>
+  pull(deaths)
+
+us_change <- round((us_latest - us_peak) / us_peak * 100)
+```
+
+## Row {height=30%}
+
+```{r}
+#| content: valuebox
+#| title: "Fentanyl deaths at the national peak (12 months ending June 2023)"
+list(
+  icon = "graph-up-arrow",
+  color = "danger",
+  value = us_peak
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Fentanyl deaths now (12 months ending May 2026)"
+list(
+  icon = "graph-down-arrow",
+  color = "success",
+  value = us_latest
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Percent change since the peak"
+list(
+  icon = "percent",
+  color = "info",
+  value = us_change
+)
+```
+
+# Data Context
+
+## Row {height=50%}
+
+::: {.card title="CDC Overdose Death Data"}
+Our first dataset is the [VSRR Provisional Drug Overdose Death Counts](https://data.cdc.gov/dataset/xkb8-kh2a) from the CDC's National Center for Health Statistics (NCHS). It's made from death certificates that every state sends to the CDC. If a death certificate says the person died of an overdose, it's counted, and if it lists the drugs involved, it also gets counted under each of those drugs. Every number is a total for the 12 months ending in that month, from January 2015 to May 2026. The copy we downloaded on October 21, 2026 has 87,543 rows. It covers the 50 states, DC, Puerto Rico, New York City (which sends in its own death records, separate from the rest of New York State), and the US overall, with 12 measures like total overdose deaths and deaths involving heroin, cocaine, meth, or synthetic opioids (mostly fentanyl).
+
+The nice thing is that this is close to every overdose death in the country, not a sample or a survey. The problem is that some states are much worse at listing which drugs were involved, and when that happens the CDC just leaves the number blank. Louisiana doesn't have any fentanyl numbers, and a few states are missing some months. The data is also provisional, so the newest months will probably go up a little.
+:::
+
+::: {.card title="SAMHSA Treatment Facility Data"}
+Our second dataset is the [2025 National Directory of Drug and Alcohol Use Treatment Facilities](https://www.samhsa.gov/data/report/2025-national-directory-drug-and-alcohol-use-treatment) from SAMHSA (the Substance Abuse and Mental Health Services Administration). SAMHSA sends a survey to treatment facilities every year, and the facilities answer questions about themselves. This directory is the facilities that answered the 2024 survey and are approved by their state. It has 13,460 facilities in the 50 states, DC, Puerto Rico, Guam, and the Northern Mariana Islands. Each row has the name, address, phone numbers, and a long list of codes for what services the facility has. MU means it uses methadone and BU means it uses buprenorphine.
+
+It's useful because almost every licensed facility in the country is in one file. But it's just one year, and the facilities report their own services, so no one is checking. A tiny clinic and a huge program each count as one facility, since there's nothing about how many patients they can take. And if a facility didn't fill out the survey, it's not in here at all.
+:::
+
+## Row {height=50%}
+
+### Column {width=45%}
+
+::: {.card title="Preparing the Data"}
+We had to clean the CDC data first so each row was one state in one month. The first chunk keeps only the fentanyl rows and takes the commas out of the numbers, because R was reading "1,525" as text instead of a number. It also adds New York City back into New York, since otherwise New York would only show about half its deaths. Then we made a real date out of `Year` and `Month`. We needed that for the line chart in Question 2, because R doesn't know January comes before February unless it's an actual date.
+
+The second chunk adds a region to each state, since two of our questions compare parts of the country. R has a built-in list of state regions, but DC isn't on it and the Midwest is called "North Central," so we fixed both. Puerto Rico has no region, so it gets dropped here.
+
+The third chunk gets the SAMHSA data down to one row per state. We searched each facility's service codes for MU or BU to find the ones that offer methadone or buprenorphine, and then counted them and figured out what percent of each state's facilities they are.
+:::
+
+### Column {width=55%}
+
+```{r}
+#| title: Fentanyl Deaths by State and Month
+fentanyl_df <- overdose_df |>
+  filter(Indicator == "Synthetic opioids, excl. methadone (T40.4)") |>
+  filter(State != "US") |>
+  mutate(deaths = as.numeric(str_remove_all(Data.Value, ","))) |>
+  mutate(State = str_replace(State, "YC", "NY")) |>
+  group_by(State, Year, Month) |>
+  summarize(deaths = sum(deaths)) |>
+  mutate(date = as.Date(paste(Year, Month, "1"), format = "%Y %B %d"))
+```
+
+```{r}
+#| title: Adding Regions
+regions_df <- data.frame(State = state.abb, region = as.character(state.region))
+
+fentanyl_df <- fentanyl_df |>
+  left_join(regions_df, join_by(State)) |>
+  mutate(region = ifelse(State == "DC", "South", region)) |>
+  mutate(region = str_replace(region, "North Central", "Midwest")) |>
+  filter(!is.na(region))
+```
+
+```{r}
+#| title: Medication Treatment by State
+facilities_df <- samhsa_df |>
+  mutate(offers_moud = str_detect(service_code_info, "MU|BU")) |>
+  group_by(state) |>
+  summarize(num_facilities = n(),
+            moud_facilities = sum(offers_moud)) |>
+  mutate(moud_percent = moud_facilities / num_facilities * 100)
+```
+
+# Question 1
+
+## Row {height=30%}
+
+::: {.card title="Which States Have Recovered the Most?"}
+**Question 1: Which states have recovered the most from fentanyl since their peak, and which states are falling behind?**
+
+States peaked at different times, so using one year for everybody wouldn't be fair. A state that peaked in 2021 has had a lot longer to come back down than one that peaked in 2024. Instead, we found each state's highest 12-month count and compared it to its latest one (12 months ending May 2026). We used percent change so a small state like Vermont and a big one like California could be compared. Oregon's May 2026 number is missing, so it's not included. The second chunk averages the percent change by region, because we wanted to see if one part of the country stood out.
+:::
+
+```{r}
+#| title: Percent Change Since Each State's Peak
+peak_df <- fentanyl_df |>
+  group_by(State, region) |>
+  summarize(peak_deaths = max(deaths, na.rm = TRUE), .groups = "drop")
+
+latest_df <- fentanyl_df |>
+  filter(date == as.Date("2026-05-01")) |>
+  select(State, latest_deaths = deaths)
+
+change_df <- left_join(peak_df, latest_df, join_by(State)) |>
+  mutate(pct_change = (latest_deaths - peak_deaths) / peak_deaths * 100) |>
+  filter(!is.na(pct_change))
+```
+
+```{r}
+#| title: Average Change by Region
+region_change_df <- change_df |>
+  group_by(region) |>
+  summarize(num_states = n(),
+            avg_pct_change = mean(pct_change)) |>
+  arrange(avg_pct_change)
+
+region_change_df
+```
+
+## Row {height=70%}
+
+### Column {width=60%}
+
+```{r}
+#| title: How Much Fentanyl Deaths Dropped in Each State
+drop_plot <- ggplot(data = change_df) +
+  geom_col(mapping = aes(
+    x = pct_change,
+    y = reorder(State, -pct_change),
+    fill = region,
+    text = paste("State:", State))
+  ) +
+  labs(
+    title = "Percent Change in Fentanyl Deaths from Each State's Peak to May 2026",
+    x = "Percent Change from Peak",
+    y = "State",
+    fill = "Region"
+  )
+
+ggplotly(drop_plot, tooltip = "text")
+```
+
+### Column {width=40%}
+
+::: {.card title="What We Found"}
+Almost every state is down a lot, but the West is far behind. Rhode Island, Kentucky, Ohio, and Indiana are all down more than 70%, and most states in the Northeast, Midwest, and South are down 60% or more. The region table has those three regions down 62 to 65% on average, compared to only about 33% for the West.
+
+The bottom of the chart is almost all Western states. Washington is down 38%, Colorado 14%, and Arizona just 8%. New Mexico surprised us the most, because it hasn't dropped at all. Its newest number is also its highest, so its change is 0%. That's why New Mexico doesn't have a visible bar on the chart. It isn't missing, its bar just has a length of zero. Overall, the states recovering the fastest are in the East and South, and the ones falling behind are in the West. The chunk below uses `arrange()` to list the five biggest and five smallest drops.
+:::
+
+```{r}
+#| title: Biggest Drops
+change_df |>
+  arrange(pct_change) |>
+  select(State, region, pct_change) |>
+  head(5)
+```
+
+```{r}
+#| title: Smallest Drops
+change_df |>
+  arrange(desc(pct_change)) |>
+  select(State, region, pct_change) |>
+  head(5)
+```
+
+# Question 2
+
+## Row {height=30%}
+
+::: {.card title="Did the East Recover Before the West?"}
+**Question 2: Did the drop in fentanyl deaths happen in the East before the West?**
+
+Fentanyl hit the East first and got to the West later, so we wondered if the recovery would go in the same order. The problem is the regions are really different sizes, and some states have missing months. If we just added up deaths, a region could look like it dropped just because a big state had a blank month. So the first chunk turns each month into a percent of that state's own peak (100% is the worst it ever got) and then averages that for each region. That way every state counts the same, and one missing month doesn't throw off the whole region. The second chunk finds the year each state peaked and uses `pivot_wider()` to make a table of how many states in each region peaked in each year, as a second way to check.
+:::
+
+```{r}
+#| title: Percent of Peak for Each Region Over Time
+region_trend_df <- fentanyl_df |>
+  group_by(State) |>
+  mutate(pct_of_peak = deaths / max(deaths, na.rm = TRUE) * 100) |>
+  group_by(region, date) |>
+  summarize(avg_pct_of_peak = mean(pct_of_peak, na.rm = TRUE)) |>
+  filter(date >= as.Date("2019-01-01"))
+```
+
+```{r}
+#| title: When Each State Peaked
+peak_year_df <- fentanyl_df |>
+  group_by(State) |>
+  filter(deaths == max(deaths, na.rm = TRUE)) |>
+  group_by(State, region) |>
+  summarize(peak_date = min(date)) |>
+  mutate(peak_year = format(peak_date, "%Y")) |>
+  group_by(region, peak_year) |>
+  summarize(num_states = n()) |>
+  pivot_wider(names_from = peak_year, values_from = num_states, values_fill = 0)
+
+peak_year_df
+```
+
+## Row {height=70%}
+
+### Column {width=60%}
+
+```{r}
+#| title: Fentanyl Deaths as a Percent of Each State's Peak, by Region
+ggplot(data = region_trend_df) +
+  geom_line(mapping = aes(x = date, y = avg_pct_of_peak, color = region)) +
+  labs(
+    title = "Average Percent of Peak Fentanyl Deaths by Region, 2019 to 2026",
+    x = "12 Months Ending In",
+    y = "Average Percent of State's Peak",
+    color = "Region"
+  )
+```
+
+### Column {width=40%}
+
+::: {.card title="What the Lines Show"}
+The Northeast, Midwest, and South lines are almost on top of each other. They all got up to around 95% of their peak by 2023 and then fell to about 35 to 38% by May 2026. The West doesn't look like the others at all. It started going up later, kept going up through 2024 while everyone else was coming down, and it's still at around 67% of its peak.
+
+The peak year table backs this up. Every Western state peaked in 2023 or later, and seven of them didn't peak until 2024, 2025, or 2026. Most other states peaked in 2022 or 2023, and Ohio and West Virginia were some of the earliest, in 2021.
+
+So yes, the East did drop first, but it's really the West vs. everyone else. The Midwest, Northeast, and South all recovered around the same time, and the West is about a year or two behind them. That lines up with fentanyl reaching the West later in the first place.
+:::
+
+# Question 3
+
+## Row {height=30%}
+
+::: {.card title="Does Treatment Access Make a Difference?"}
+**Question 3: Do states with more medication treatment (methadone or buprenorphine) have bigger drops in fentanyl deaths?**
+
+Methadone and buprenorphine are some of the best treatments for opioid addiction, so our guess was that states where more facilities offer them would have recovered faster. The first chunk joins the percent change from Question 1 to the SAMHSA treatment numbers, so each state has both. Then it finds the correlation coefficient. That's a number from -1 to 1 that shows how closely two things are related. Near -1 would mean more medication treatment goes with bigger drops, near 1 would mean the opposite, and near 0 means there's no real connection. The second chunk labels states "High" or "Low" medication access so we could compare the two groups.
+:::
+
+```{r}
+#| title: Joining Treatment and Deaths
+treatment_df <- left_join(change_df, facilities_df, join_by(State == state))
+
+treatment_df |>
+  summarize(correlation = cor(moud_percent, pct_change))
+```
+
+```{r}
+#| title: High vs. Low Medication Access
+treatment_df <- treatment_df |>
+  mutate(moud_access = ifelse(moud_percent >= mean(moud_percent), "High", "Low"))
+
+treatment_df |>
+  group_by(moud_access) |>
+  summarize(num_states = n(),
+            avg_moud_percent = mean(moud_percent),
+            avg_pct_change = mean(pct_change))
+```
+
+## Row {height=70%}
+
+### Column {width=60%}
+
+```{r}
+#| title: Medication Treatment vs. Drop in Fentanyl Deaths
+treatment_plot <- ggplot(data = treatment_df) +
+  geom_point(mapping = aes(
+    x = moud_percent,
+    y = pct_change,
+    color = region,
+    text = paste("State:", State))
+  ) +
+  labs(
+    title = "Medication Treatment Access vs. Change in Fentanyl Deaths",
+    x = "Percent of Facilities Offering Methadone or Buprenorphine",
+    y = "Percent Change from Peak to May 2026",
+    color = "Region"
+  )
+
+ggplotly(treatment_plot, tooltip = "text")
+```
+
+### Column {width=40%}
+
+::: {.card title="What the Dots Show"}
+The correlation was about -0.14, which is very weak. There's a slight trend where more medication treatment goes with a bigger drop, but it's close enough to 0 that it doesn't tell us much. The average state has about 63% of its facilities offering medication. States above that dropped about 57% on average, and states below it dropped about 55%, so there's almost no difference between the two groups.
+
+You can see it in the scatterplot too. The dots are spread out, and the colors show that region matters much more than treatment. The Western states are grouped near the top no matter how much treatment they have. New Mexico and Arizona actually have more medication treatment than average (about 66% and 72% of their facilities), and they've barely improved. We expected treatment to make a bigger difference, but in our data it doesn't line up with which states got better. You can hover over each dot to see which state it is, which makes it easier to find outliers in the data like New Mexico and Arizona. 
+:::
+
+# Coding Notes
+
+## Row {height=45%}
+
+::: {.card title="Tools From the Assignment List"}
+Our basic tools were `filter()`, `mutate()`, `summarize()`, `arrange()`, and `pivot_wider()`, which we used all through the project. We also used some of the intermediate and novel tools.
+
+**Conditional transformation (Questions 1 to 3):** We used `ifelse()` twice. Once was to put DC in the South, because R's region list doesn't have DC and it would have been left out of all our region comparisons otherwise. The other was to label each state as "High" or "Low" medication access. Without `ifelse()`, we would have had to type out a table with every state and its region by hand, which takes longer and makes mistakes more likely. The High/Low labels let us compare the two groups in a table instead of just eyeballing the scatterplot.
+
+**Dates (Questions 1 and 2):** We used `as.Date()` to combine `Year` and `Month` into a real date. This is what let R put the months in order on the line chart and figure out when each state peaked. Without it, the months would be sorted alphabetically, with April first.
+
+**Strings (Question 3):** We used `str_detect()` to look through each facility's service codes for MU (methadone) or BU (buprenorphine). All the codes are stored together in one text column, so this was the only way to tell which facilities offer medication and count them up by state.
+
+**Summary statistics (Question 3):** We used `cor()` to find the correlation coefficient. It gave us an actual number for how related treatment and the drop in deaths are, instead of just guessing from the scatterplot.
+:::
+
+## Row {height=55%}
+
+::: {.card title="Other Tools We Learned Outside of Class"}
+**`read_excel()` from readxl:** SAMHSA only gives their data as an Excel file, and `read.csv()` can't open Excel files. We added `col_types = "text"` because some of the phone number columns were getting read in wrong and filling the page with warnings. We figured this out from the [readxl documentation](https://readxl.tidyverse.org/reference/read_excel.html).
+
+**`state.abb` and `state.region`:** These come built into R and give each state's abbreviation and region. They saved us from having to find and load a third dataset just for regions. We found them in the [R documentation](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/state.html).
+
+**`reorder()`:** ggplot puts the bars in alphabetical order by default, so it was hard to see which states dropped the most. `reorder()` sorts them by percent change. We found it on the [R Graph Gallery](https://r-graph-gallery.com/267-reorder-a-variable-in-ggplot2.html).
+
+**`format()`:** We used `format()` to pull just the year out of a date, so we could count how many states peaked each year. We looked it up in the [R documentation](https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/format).
+
+**`as.character() and desc(): as.character() changes R's built-in regions into regular text so ifelse() and str_replace() work on them. desc() sorts biggest to smallest in arrange(), which we needed to find the states with the smallest drops. We found these in the [dplyr documentation](https://dplyr.tidyverse.org/reference/arrange.html).
+
+**`.groups = "drop"` and `values_fill = 0`:** We used `.groups = "drop"` one time, when finding each state's peak. Without it, the data stays grouped by state, and then the correlation and the High/Low labels in Question 3 get calculated one state at a time instead of across all of them. `values_fill = 0` puts a 0 in the peak year table when no states in a region peaked that year, instead of leaving it blank. We learned both from the [dplyr](https://dplyr.tidyverse.org/reference/summarise.html) and [tidyr](https://tidyr.tidyverse.org/reference/pivot_wider.html) documentation.
+
+**Quarto dashboards and value boxes:** We used `format: dashboard`, rows and columns with set sizes, card titles, and value boxes for the three numbers on the Overview page. We learned how from the [Quarto dashboards guide](https://quarto.org/docs/dashboards/).
+:::
+
+# Conclusion
+
+## Row {height=100%}
+
+::: {.card title="Takeaways"}
+Fentanyl deaths are going down almost everywhere, but not at the same speed. Nationally, they're down more than half from the 2023 peak. Most states in the Northeast, Midwest, and South are down 60 to 70%, and Rhode Island, Kentucky, Ohio, and Indiana are down more than 70%. For our first question, the states recovering the most are mostly in the eastern half of the country, and the ones falling behind are almost all in the West.
+
+The West seems to be going through the same pattern, just later. Every Western state peaked in 2023 or later, while most other states peaked in 2022 or 2023. The West is still at about two-thirds of its peak, while the rest of the country is at about one-third, and New Mexico and Arizona have barely improved at all. This answers our second question: the drop did start in the East, and the West looks about a year or two behind, most likely because fentanyl reached the West later in the first place.
+
+For our third question, medication treatment did not explain which states improved, at least in our data. The correlation was only about -0.14, and some of the states doing the worst actually have more medication treatment than the average state. We don't think this means treatment doesn't work. It's more likely that counting facilities isn't a good enough way to measure access, and that things like when fentanyl arrived in a state matter more.
+
+We think our analysis overestimates how much treatment people can actually get, because a facility counts as offering medication even if it only serves a few patients or has a long waitlist. We also think it overestimates the size of the recent drops in deaths. The CDC's provisional counts usually go up as death investigations are finished, so the most recent numbers are probably a little too low, which means our percent drops are probably a little too large. If we kept working on this, we'd want to add population data so we could compare deaths and facilities per person. We'd also want treatment data from several years to see whether new facilities opened before deaths started dropping, and county-level data to see whether rural areas are being left behind even in states that look like they're doing well overall.
+:::
+
+# Group Information
+
+## Row {height=30%}
+
+::: {.card title="About Our Group"}
+Our project is about how fentanyl changed overdose deaths around the US, and whether treatment access helps explain why some states are recovering faster. We're in lab section AD, and our TA is Yuta Banishky.
+:::
+
+## Row {height=70%}
+
+::: {.card title="Rajiv Arvind"}
+Rajiv Arvind (Neuroscience, University of Washington; rajivarv@uw.edu) is interested in this topic because opioids like fentanyl work directly on the brain, and he wanted to see how something he learns about in his neuroscience classes plays out in real numbers across the country. He's interested in using data to understand health problems, and he'd like to work somewhere that connects brain science with public health or medicine.
+:::
+
+::: {.card title="Navmi Nimesh"}
+Navmi Nimesh (Microbiology, University of Washington; navmin@uw.edu) is interested in this topic because she's interested in public health, and the overdose crisis is one of the biggest health problems affecting people our age right now. She took this class to learn how to work with real data, and she's hoping to use those skills in a health or science career down the road.
+:::
